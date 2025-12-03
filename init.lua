@@ -6,6 +6,7 @@ vim.opt.relativenumber = true
 vim.opt.expandtab = true
 vim.opt.shiftwidth = 4
 vim.opt.tabstop = 4
+vim.opt.termguicolors = true
 vim.g.mapleader = " "
 
 -- ========================
@@ -28,12 +29,23 @@ require("lazy").setup({
     { "neovim/nvim-lspconfig" }, -- optional but still useful
     { "hrsh7th/nvim-cmp" },
     { "hrsh7th/cmp-nvim-lsp" },
+    { "hrsh7th/cmp-buffer" },
+    { "hrsh7th/cmp-path" },
     { "nvim-treesitter/nvim-treesitter", build = ":TSUpdate" },
     { "mfussenegger/nvim-dap" },
     { "nvim-tree/nvim-tree.lua", dependencies = { "nvim-tree/nvim-web-devicons" } },
     { "nvim-telescope/telescope.nvim", dependencies = { "nvim-lua/plenary.nvim" } },
     { "seblyng/roslyn.nvim" }, -- optional helper
+    { "stevearc/conform.nvim" },
     { "folke/tokyonight.nvim", name = "tokyonight", priority = 1000},
+    { 'nvim-flutter/flutter-tools.nvim', lazy = false,
+        dependencies = {
+            'nvim-lua/plenary.nvim',
+            'stevearc/dressing.nvim', -- optional for vim.ui.select
+        },
+        config = true,
+    },
+    { 'ziglang/zig.vim' },
 })
 
 vim.cmd.colorscheme "tokyonight"
@@ -65,7 +77,7 @@ cmp.setup({
 -- Treesitter setup
 -- ========================
 require("nvim-treesitter.configs").setup({
-    ensure_installed = { "c_sharp", "lua", "json", "bash", "markdown", "dockerfile", "html", "css" },
+    ensure_installed = { "c_sharp", "lua", "json", "bash", "markdown", "dockerfile", "html", "css", "dart", "javascript", "typescript", "zig" },
     highlight = { enable = true },
 })
 
@@ -85,12 +97,32 @@ vim.keymap.set("n", "<leader>fb", "<cmd>Telescope buffers<CR>", { desc = "Find B
 vim.keymap.set("n", "<leader>fh", "<cmd>Telescope help_tags<CR>", { desc = "Find Help" })
 
 -- ========================
+-- conform setup
+-- ========================
+require("conform").setup({
+    formatters_by_ft = {
+        javascript = { "prettier" },
+        javascriptreact = { "prettier" },
+        typescript = { "prettier" },
+        typescriptreact = { "prettier" },
+        json = { "prettier" },
+        html = { "prettier" },
+        css = { "prettier" },
+    },
+})
+
+-- Keymap to format
+vim.keymap.set("n", "<leader>f", function()
+    require("conform").format({ async = true, lsp_fallback = true })
+end, { desc = "Format file" })
+
+-- ========================
 -- LSP setup for Neovim 0.11
 -- ========================
 vim.lsp.config("roslyn", {
     cmd = {
-        "dotnet",
-        vim.fn.expand("~/.local/roslyn-lsp/Microsoft.CodeAnalysis.LanguageServer.dll"),
+        "/usr/local/share/dotnet/dotnet",
+        vim.fn.expand("~/.local/share/roslyn-lsp/Microsoft.CodeAnalysis.LanguageServer.dll"),
         "--logLevel=Information",
         "--extensionLogDirectory=" .. vim.fs.dirname(vim.lsp.get_log_path()),
         "--stdio",
@@ -117,15 +149,114 @@ vim.lsp.config("roslyn", {
         vim.keymap.set("n", "K", vim.lsp.buf.hover, opts)
         vim.keymap.set("n", "<leader>rn", vim.lsp.buf.rename, opts)
         vim.keymap.set("n", "<leader>ca", vim.lsp.buf.code_action, opts)
+        --vim.keymap.set("n", "<leader>ca", vim.lsp.buf.code_action, opts)
+        --vim.keymap.set("n", "gr", vim.lsp.buf.references, opts)
+        vim.keymap.set("n", "gr", "<cmd>Telescope lsp_references<CR>", opts)
+        vim.keymap.set("n", "ci", vim.lsp.buf.incoming_calls,opts)
+        vim.keymap.set("n", "co", vim.lsp.buf.outgoing_calls,opts)
+        vim.keymap.set("n", "<leader>gi", "<cmd>Telescope lsp_implementations<CR>", { desc = "Go to Implementation"})
+    end,
+})
+
+
+vim.lsp.config("dartls", {
+    cmd = { "/Users/alexanderwild/Programming/Flutter/flutter/bin/dart", "language-server", "--protocol=lsp" },
+    filetypes = { "dart" },
+    capabilities = vim.tbl_extend(
+        "force",
+        require("cmp_nvim_lsp").default_capabilities(),
+        {
+            textDocument = {
+                semanticTokens = {
+                    dynamicRegistration = false,
+                    tokenTypes = {},
+                    tokenModifiers = {},
+                    formats = {"relative"}
+                }
+            }
+        }
+    ),   root_dir = require('lspconfig.util').root_pattern("pubspec.yaml"),
+    on_attach = function(client, bufnr)
+        local opts = { buffer = bufnr, noremap = true, silent = true }
+        vim.keymap.set("n", "gd", vim.lsp.buf.definition, opts)
+        vim.keymap.set("n", "K", vim.lsp.buf.hover, opts)
+        vim.keymap.set("n", "<leader>rn", vim.lsp.buf.rename, opts)
+        vim.keymap.set("n", "<leader>ca", vim.lsp.buf.code_action, opts)
         --vim.keymap.set("n", "gr", vim.lsp.buf.references, opts)
         vim.keymap.set("n", "gr", "<cmd>Telescope lsp_references<CR>", opts)
         vim.keymap.set("n", "ci", vim.lsp.buf.incoming_calls,opts)
         vim.keymap.set("n", "co", vim.lsp.buf.outgoing_calls,opts)
         vim.keymap.set("n", "<leader>ca", "<cmd>Telescope lsp_code_actions<cr>", { desc = "Telescope Code Actions" })
-        vim.keymap.set("n", "gi", "<cmd>Telescope lsp_implementations<CR>", { desc = "Go to Implementation"})
+        vim.keymap.set("n", "<leader>gi", "<cmd>Telescope lsp_implementations<CR>", { desc = "Go to Implementation"})
     end,
+
+})
+
+vim.lsp.config("tsserver", {
+    cmd = { "typescript-language-server", "--stdio" },
+    filetypes = { "javascript", "javascriptreact", "typescript", "typescriptreact" },
+    root_markers = { "package.json", "tsconfig.json", "jsconfig.json", ".git" },
+    capabilities = vim.tbl_extend(
+        "force",
+        require("cmp_nvim_lsp").default_capabilities(),
+        {
+            textDocument = {
+                semanticTokens = {
+                    dynamicRegistration = false,
+                    tokenTypes = {},
+                    tokenModifiers = {},
+                    formats = { "relative" }
+                }
+            }
+        }
+    ),
+    on_attach = function(client, bufnr)
+        local opts = { buffer = bufnr, noremap = true, silent = true }
+        vim.keymap.set("n", "gd", vim.lsp.buf.definition, opts)
+        vim.keymap.set("n", "K", vim.lsp.buf.hover, opts)
+        vim.keymap.set("n", "<leader>rn", vim.lsp.buf.rename, opts)
+        vim.keymap.set("n", "<leader>ca", vim.lsp.buf.code_action, opts)
+        vim.keymap.set("n", "gr", "<cmd>Telescope lsp_references<CR>", opts)
+        vim.keymap.set("n", "ci", vim.lsp.buf.incoming_calls, opts)
+        vim.keymap.set("n", "co", vim.lsp.buf.outgoing_calls, opts)
+        vim.keymap.set("n", "<leader>gi", "<cmd>Telescope lsp_implementations<CR>", { desc = "Go to Implementation"})
+    end,
+})
+
+vim.lsp.config("zls", {
+    cmd = { 'zls' },
+    filetypes = { 'zig', 'zir' },
+    root_markers = { 'zls.json', 'build.zig', '.git' },
+    workspace_required = false,
+    capabilities = vim.tbl_extend(
+        "force",
+        require("cmp_nvim_lsp").default_capabilities(),
+        {
+            textDocument = {
+            semanticTokens = {
+            dynamicRegistration = false,
+            tokenTypes = {},
+            tokenModifiers = {},
+            formats = { "relative" }
+        }
+    }
+}),
+    on_attach = function(client, bufnr)
+        local opts = { buffer = bufnr, noremap = true, silent = true }
+        vim.keymap.set("n", "gd", vim.lsp.buf.definition, opts)
+        vim.keymap.set("n", "K", vim.lsp.buf.hover, opts)
+        vim.keymap.set("n", "<leader>rn", vim.lsp.buf.rename, opts)
+        vim.keymap.set("n", "<leader>ca", vim.lsp.buf.code_action, opts)
+        vim.keymap.set("n", "gr", "<cmd>Telescope lsp_references<CR>", opts)
+        vim.keymap.set("n", "ci", vim.lsp.buf.incoming_calls, opts)
+        vim.keymap.set("n", "co", vim.lsp.buf.outgoing_calls, opts)
+        vim.keymap.set("n", "<leader>gi", "<cmd>Telescope lsp_implementations<CR>", { desc = "Go to Implementation"})
+    end,
+
 })
 
 -- Enable Roslyn globally (will attach to matching filetypes)
 vim.lsp.enable("roslyn")
-
+vim.lsp.enable("dartls")
+vim.lsp.enable("tsserver")
+vim.lsp.enable("zls")
