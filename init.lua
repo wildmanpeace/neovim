@@ -44,7 +44,7 @@ local has_flutter = flutter_bin ~= ""
 -- ========================
 require("lazy").setup({
     -- Core
-    { "neovim/nvim-lspconfig" }, -- ships default configs (lsp/*.lua) for ts_ls, zls, ...
+    { "neovim/nvim-lspconfig" }, -- ships default configs (lsp/*.lua) for tsc, zls, ...
     { "hrsh7th/nvim-cmp" },
     { "hrsh7th/cmp-nvim-lsp" },
     { "hrsh7th/cmp-buffer" },
@@ -217,9 +217,12 @@ end
 --   dotnet tool install -g roslyn-language-server --prerelease
 -- and make sure ~/.dotnet/tools is on PATH.
 
--- TypeScript / Zig: defaults come from nvim-lspconfig's lsp/ts_ls.lua and lsp/zls.lua.
+-- TypeScript: `tsc` is TypeScript 7's native language server (`tsc --lsp`); it uses the project's
+-- node_modules TypeScript when that is 7+, else the global one (npm install -g typescript).
+-- (ts_ls / typescript-language-server needs tsserver, which TypeScript 7 no longer ships.)
+-- Zig: defaults come from nvim-lspconfig's lsp/zls.lua.
 vim.lsp.config("zls", { workspace_required = false })
-vim.lsp.enable({ "ts_ls", "zls" })
+vim.lsp.enable({ "tsc", "zls" })
 
 -- ========================
 -- Debugging: nvim-dap + nvim-dap-ui + netcoredbg (C#)
