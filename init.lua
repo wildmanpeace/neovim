@@ -41,7 +41,7 @@ require("lazy").setup({
     { "nvim-treesitter/nvim-treesitter", lazy = false, build = ":TSUpdate" },
     { "mfussenegger/nvim-dap" },
     { "nvim-tree/nvim-tree.lua", dependencies = { "nvim-tree/nvim-web-devicons" } },
-    { "nvim-telescope/telescope.nvim", dependencies = { "nvim-lua/plenary.nvim" } },
+    { "ibhagwan/fzf-lua", dependencies = { "nvim-tree/nvim-web-devicons" } }, -- needs the `fzf` binary; uses `rg` for grep
     { "seblyng/roslyn.nvim" }, -- registers and enables the "roslyn" LSP config itself
     { "stevearc/conform.nvim" },
     {
@@ -111,13 +111,13 @@ require("nvim-tree").setup()
 vim.keymap.set("n", "<leader>e", "<cmd>NvimTreeToggle<CR>", { desc = "Toggle file tree" })
 
 -- ========================
--- Telescope setup
+-- fzf-lua setup
 -- ========================
-require("telescope").setup()
-vim.keymap.set("n", "<leader>ff", "<cmd>Telescope find_files<CR>", { desc = "Find Files" })
-vim.keymap.set("n", "<leader>fg", "<cmd>Telescope live_grep<CR>", { desc = "Grep Files" })
-vim.keymap.set("n", "<leader>fb", "<cmd>Telescope buffers<CR>", { desc = "Find Buffers" })
-vim.keymap.set("n", "<leader>fh", "<cmd>Telescope help_tags<CR>", { desc = "Find Help" })
+require("fzf-lua").setup()
+vim.keymap.set("n", "<leader>ff", "<cmd>FzfLua files<CR>", { desc = "Find Files" })
+vim.keymap.set("n", "<leader>fg", "<cmd>FzfLua live_grep<CR>", { desc = "Grep Files" })
+vim.keymap.set("n", "<leader>fb", "<cmd>FzfLua buffers<CR>", { desc = "Find Buffers" })
+vim.keymap.set("n", "<leader>fh", "<cmd>FzfLua helptags<CR>", { desc = "Find Help" })
 
 -- ========================
 -- conform setup
@@ -174,8 +174,8 @@ vim.api.nvim_create_autocmd("LspAttach", {
         map("<leader>rn", vim.lsp.buf.rename, "Rename")
         map("<leader>ca", vim.lsp.buf.code_action, "Code Action")
         -- grr (not gr): a bare `gr` map would make every built-in gr* key wait for timeoutlen.
-        map("grr", "<cmd>Telescope lsp_references<CR>", "References")
-        map("<leader>gi", "<cmd>Telescope lsp_implementations<CR>", "Go to Implementation")
+        map("grr", "<cmd>FzfLua lsp_references<CR>", "References")
+        map("<leader>gi", "<cmd>FzfLua lsp_implementations<CR>", "Go to Implementation")
         -- Not `ci`/`co`: those shadowed ciw, ci", ci( ... in every LSP buffer.
         map("<leader>ci", vim.lsp.buf.incoming_calls, "Incoming Calls")
         map("<leader>co", vim.lsp.buf.outgoing_calls, "Outgoing Calls")
