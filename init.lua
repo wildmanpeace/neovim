@@ -40,6 +40,7 @@ require("lazy").setup({
     -- `main` branch: full rewrite, requires Nvim 0.12+ and the tree-sitter CLI. Not lazy-loadable.
     { "nvim-treesitter/nvim-treesitter", lazy = false, build = ":TSUpdate" },
     { "mfussenegger/nvim-dap" },
+    { "rcarriga/nvim-dap-ui", dependencies = { "mfussenegger/nvim-dap", "nvim-neotest/nvim-nio" } },
     { "nvim-tree/nvim-tree.lua", dependencies = { "nvim-tree/nvim-web-devicons" } },
     { "ibhagwan/fzf-lua", dependencies = { "nvim-tree/nvim-web-devicons" } }, -- needs the `fzf` binary; uses `rg` for grep
     { "seblyng/roslyn.nvim" }, -- registers and enables the "roslyn" LSP config itself
@@ -192,3 +193,97 @@ vim.api.nvim_create_autocmd("LspAttach", {
 -- TypeScript / Zig: defaults come from nvim-lspconfig's lsp/ts_ls.lua and lsp/zls.lua.
 vim.lsp.config("zls", { workspace_required = false })
 vim.lsp.enable({ "ts_ls", "zls" })
+
+-- ========================
+-- Debugging: nvim-dap + nvim-dap-ui + netcoredbg (C#)
+-- ========================
+-- netcoredbg: https://github.com/Samsung/netcoredbg/releases (osx-arm64 build),
+-- unzipped to ~/.local/share/netcoredbg, or anywhere on PATH.
+local dap, dapui = require("dap"), require("dapui")
+
+local netcoredbg = vim.fn.exepath("netcoredbg") ~= "" and vim.fn.exepath("netcoredbg")
+    or vim.fn.expand("~/.local/share/netcoredbg/netcoredbg")
+
+dap.adapters.coreclr = {
+    type = "executable",
+    command = netcoredbg,
+    args = { "--interpreter=vscode" },
+    -- Run the app from its project folder (where appsettings.json lives), like `dotnet run` does.
+    enrich_config = function(config, on_config)
+        local project_dir = config.program and config.program:match("^(.*)/bin/")
+        on_config(vim.tbl_extend("keep", config, { cwd = project_dir }))
+    end,
+}
+
+-- Built DLLs (bin/Debug/<tfm>/<Project>.dll) for every .csproj under the cwd.
+local skip_dirs = { [".git"] = true, bin = true, obj = true, node_modules = true }
+local function find_debug_dlls()
+    local root = vim.fn.getcwd()
+    local per_project = vim.iter(vim.fs.dir(root, {
+            depth = 6,
+            skip = function(dir) return not skip_dirs[vim.fs.basename(dir)] end,
+        }))
+        :filter(function(path, type) return type == "file" and path:match("%.csproj$") end)
+        :map(function(path)
+            local dir = vim.fs.joinpath(root, vim.fs.dirname(path))
+            local name = vim.fn.fnamemodify(path, ":t:r")
+            return vim.fn.glob(dir .. "/bin/Debug/*/" .. name .. ".dll", false, true)
+        end)
+        :totable()
+    return vim.iter(per_project):flatten():totable()
+end
+
+local function pick_dll()
+    local dlls = find_debug_dlls()
+    if #dlls == 1 then
+        return dlls[1]
+    end
+    if #dlls == 0 then
+        local path = vim.fn.input("No built DLLs found (run `dotnet build`). Path to DLL: ", vim.fn.getcwd() .. "/", "file")
+        return path ~= "" and path or dap.ABORT
+    end
+    return coroutine.create(function(dap_run_co)
+        vim.ui.select(dlls, {
+            prompt = "DLL to debug",
+            format_item = function(p) return vim.fn.fnamemodify(p, ":.") end,
+        }, function(choice)
+            coroutine.resume(dap_run_co, choice or dap.ABORT)
+        end)
+    end)
+end
+
+dap.configurations.cs = {
+    {
+        type = "coreclr",
+        name = "Launch (pick built DLL)",
+        request = "launch",
+        program = pick_dll,
+        -- Matches what launchSettings.json usually sets for `dotnet run`.
+        env = { ASPNETCORE_ENVIRONMENT = "Development", DOTNET_ENVIRONMENT = "Development" },
+    },
+    {
+        type = "coreclr",
+        name = "Attach to process",
+        request = "attach",
+        processId = require("dap.utils").pick_process,
+    },
+}
+
+dapui.setup()
+-- Open the panels when a session starts, close them when it ends.
+dap.listeners.before.attach.dapui_config = function() dapui.open() end
+dap.listeners.before.launch.dapui_config = function() dapui.open() end
+dap.listeners.before.event_terminated.dapui_config = function() dapui.close() end
+dap.listeners.before.event_exited.dapui_config = function() dapui.close() end
+
+vim.keymap.set("n", "<F5>", dap.continue, { desc = "Debug: Start / Continue" })
+vim.keymap.set("n", "<F10>", dap.step_over, { desc = "Debug: Step Over" })
+vim.keymap.set("n", "<F11>", dap.step_into, { desc = "Debug: Step Into" })
+vim.keymap.set("n", "<F12>", dap.step_out, { desc = "Debug: Step Out" })
+vim.keymap.set("n", "<leader>b", dap.toggle_breakpoint, { desc = "Debug: Toggle Breakpoint" })
+vim.keymap.set("n", "<leader>B", function()
+    dap.set_breakpoint(vim.fn.input("Breakpoint condition: "))
+end, { desc = "Debug: Conditional Breakpoint" })
+vim.keymap.set("n", "<leader>dq", dap.terminate, { desc = "Debug: Stop" })
+vim.keymap.set("n", "<leader>du", dapui.toggle, { desc = "Debug: Toggle UI" })
+vim.keymap.set({ "n", "v" }, "<leader>de", dapui.eval, { desc = "Debug: Evaluate expression" })
