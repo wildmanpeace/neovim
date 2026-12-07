@@ -28,6 +28,18 @@ end
 vim.opt.rtp:prepend(lazypath)
 
 -- ========================
+-- Machine detection
+-- ========================
+-- Flutter/Dart support only loads where a Flutter SDK exists (this config is shared
+-- between machines). Looks on PATH first, then at ~/Programming/Flutter/flutter.
+local flutter_bin = vim.fn.exepath("flutter")
+if flutter_bin == "" then
+    local sdk_flutter = vim.fn.expand("~/Programming/Flutter/flutter/bin/flutter")
+    flutter_bin = vim.fn.executable(sdk_flutter) == 1 and sdk_flutter or ""
+end
+local has_flutter = flutter_bin ~= ""
+
+-- ========================
 -- Plugins
 -- ========================
 require("lazy").setup({
@@ -60,6 +72,13 @@ require("lazy").setup({
         },
     },
     { "ziglang/zig.vim" },
+    -- Installed on every machine (keeps the shared lazy-lock.json identical) but only
+    -- loaded where Flutter exists: the require() in the `if has_flutter` block below loads it.
+    {
+        "nvim-flutter/flutter-tools.nvim",
+        lazy = true,
+        dependencies = { "nvim-lua/plenary.nvim" },
+    },
 })
 
 vim.cmd.colorscheme("tokyonight")
@@ -83,7 +102,7 @@ cmp.setup({
 -- ========================
 -- Treesitter setup (nvim-treesitter `main` branch)
 -- ========================
-local ts_parsers = { "c_sharp", "lua", "json", "bash", "markdown", "dockerfile", "html", "css", "javascript", "typescript", "tsx", "zig" }
+local ts_parsers = { "c_sharp", "lua", "json", "bash", "markdown", "dockerfile", "html", "css", "javascript", "typescript", "tsx", "zig", "dart" }
 
 if vim.fn.executable("tree-sitter") == 1 then
     require("nvim-treesitter").install(ts_parsers) -- async; no-op for parsers already installed
@@ -147,22 +166,21 @@ end, { desc = "Format file" })
 
 -- Shared by every server. Deep-merge so cmp's completion capabilities are kept
 -- (a shallow tbl_extend replaced the whole textDocument table).
-vim.lsp.config("*", {
-    capabilities = vim.tbl_deep_extend(
-        "force",
-        require("cmp_nvim_lsp").default_capabilities(),
-        {
-            textDocument = {
-                semanticTokens = {
-                    dynamicRegistration = false,
-                    tokenTypes = {},
-                    tokenModifiers = {},
-                    formats = { "relative" },
-                },
+local lsp_capabilities = vim.tbl_deep_extend(
+    "force",
+    require("cmp_nvim_lsp").default_capabilities(),
+    {
+        textDocument = {
+            semanticTokens = {
+                dynamicRegistration = false,
+                tokenTypes = {},
+                tokenModifiers = {},
+                formats = { "relative" },
             },
-        }
-    ),
-})
+        },
+    }
+)
+vim.lsp.config("*", { capabilities = lsp_capabilities })
 
 -- One set of buffer-local keymaps for whichever server attaches.
 -- Nvim 0.11+ already provides K (hover), grn (rename), gra (code action),
@@ -184,6 +202,15 @@ vim.api.nvim_create_autocmd("LspAttach", {
         map("<leader>co", vim.lsp.buf.outgoing_calls, "Outgoing Calls")
     end,
 })
+
+-- Dart/Flutter: flutter-tools starts the Dart language server itself (not via vim.lsp.enable),
+-- so it gets the shared capabilities here; the LspAttach keymaps above apply to it too.
+if has_flutter then
+    require("flutter-tools").setup({
+        flutter_path = flutter_bin,
+        lsp = { capabilities = lsp_capabilities },
+    })
+end
 
 -- C#: roslyn.nvim defines and enables the "roslyn" config and finds the server on its own.
 -- Install the server with:
