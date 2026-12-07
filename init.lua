@@ -114,6 +114,8 @@ vim.keymap.set("n", "<leader>e", "<cmd>NvimTreeToggle<CR>", { desc = "Toggle fil
 -- fzf-lua setup
 -- ========================
 require("fzf-lua").setup()
+-- Route vim.ui.select (code actions, LSP choices, etc.) through fzf.
+require("fzf-lua").register_ui_select()
 vim.keymap.set("n", "<leader>ff", "<cmd>FzfLua files<CR>", { desc = "Find Files" })
 vim.keymap.set("n", "<leader>fg", "<cmd>FzfLua live_grep<CR>", { desc = "Grep Files" })
 vim.keymap.set("n", "<leader>fb", "<cmd>FzfLua buffers<CR>", { desc = "Find Buffers" })
