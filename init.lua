@@ -57,10 +57,6 @@ local has_flutter = flutter_bin ~= ""
 require("lazy").setup({
     -- Core
     { "neovim/nvim-lspconfig" }, -- ships default configs (lsp/*.lua) for tsc, zls, ...
-    { "hrsh7th/nvim-cmp" },
-    { "hrsh7th/cmp-nvim-lsp" },
-    { "hrsh7th/cmp-buffer" },
-    { "hrsh7th/cmp-path" },
     -- `main` branch: full rewrite, requires Nvim 0.12+ and the tree-sitter CLI. Not lazy-loadable.
     { "nvim-treesitter/nvim-treesitter", lazy = false, build = ":TSUpdate" },
     { "mfussenegger/nvim-dap" },
@@ -96,20 +92,50 @@ require("lazy").setup({
 vim.cmd.colorscheme("tokyonight")
 
 -- ========================
--- Autocompletion setup
+-- Autocompletion (built-in: 'autocomplete' + vim.lsp.completion)
 -- ========================
-local cmp = require("cmp")
-cmp.setup({
-    mapping = {
-        ['<Tab>'] = cmp.mapping.select_next_item(),
-        ['<S-Tab>'] = cmp.mapping.select_prev_item(),
-        ['<CR>'] = cmp.mapping.confirm({ select = true }),
-    },
-    sources = cmp.config.sources(
-        { { name = "nvim_lsp" }, { name = "path" } },
-        { { name = "buffer" } }
-    ),
-})
+-- The menu pops up as you type, from the 'complete' sources in order:
+--   o = omnifunc (vim.lsp.omnifunc once a server attaches), F = file paths ('completefunc' below),
+--   . w b = words from this buffer, other windows, other listed buffers.
+-- Nvim sets omnifunc to vim.lsp.omnifunc on attach (replacing runtime ftplugin ones). It also
+-- covers trigger characters like "." and applies an accepted item's snippet/auto-import edits,
+-- so no vim.lsp.completion.enable() call is needed.
+vim.o.autocomplete = true
+vim.o.complete = "o,F,.^10,w^5,b^5"
+vim.o.completeopt = "menuone,noselect,popup,fuzzy"
+
+-- File path source (replaces cmp-path). Only offers anything once the text before the cursor
+-- looks like a path (contains "/"); otherwise it bows out so the other sources run alone.
+-- Nvim 0.13 takes a Lua function directly as a "func" option.
+vim.o.completefunc = function(findstart, base)
+    local line = vim.api.nvim_get_current_line():sub(1, vim.fn.col(".") - 1)
+    if findstart == 1 then
+        local start, path = line:match("()([%w%._~%-/]*/[%w%._%-]*)$")
+        return path and start - 1 or -3
+    end
+    return vim.iter(vim.fn.getcompletion(base, "file"))
+        :map(function(p) return { word = p, menu = "[path]" } end)
+        :totable()
+end
+
+-- Tab/S-Tab: move through the menu; else jump within an active snippet (the 0.11+ default
+-- these keys had); else a literal Tab. CR: accept the selection, or the first item if none
+-- is selected (as cmp's confirm{ select = true } did); a plain newline when no menu is open.
+local function menu_or_snippet(key, menu_key, direction)
+    return function()
+        if vim.fn.pumvisible() == 1 then return menu_key end
+        if vim.snippet.active({ direction = direction }) then
+            return ("<Cmd>lua vim.snippet.jump(%d)<CR>"):format(direction)
+        end
+        return key
+    end
+end
+vim.keymap.set({ "i", "s" }, "<Tab>", menu_or_snippet("<Tab>", "<C-n>", 1), { expr = true, desc = "Next completion / snippet field" })
+vim.keymap.set({ "i", "s" }, "<S-Tab>", menu_or_snippet("<S-Tab>", "<C-p>", -1), { expr = true, desc = "Previous completion / snippet field" })
+vim.keymap.set("i", "<CR>", function()
+    if vim.fn.pumvisible() == 0 then return "<CR>" end
+    return vim.fn.complete_info({ "selected" }).selected == -1 and "<C-n><C-y>" or "<C-y>"
+end, { expr = true, desc = "Accept completion" })
 
 -- ========================
 -- Treesitter setup (nvim-treesitter `main` branch)
@@ -176,11 +202,11 @@ end, { desc = "Format file" })
 -- LSP setup (Nvim 0.13)
 -- ========================
 
--- Shared by every server. Deep-merge so cmp's completion capabilities are kept
--- (a shallow tbl_extend replaced the whole textDocument table).
+-- Shared by every server: the built-in client's own capabilities (which include its
+-- completion support) plus the overrides below. Deep-merge so nothing else is replaced.
 local lsp_capabilities = vim.tbl_deep_extend(
     "force",
-    require("cmp_nvim_lsp").default_capabilities(),
+    vim.lsp.protocol.make_client_capabilities(),
     {
         textDocument = {
             semanticTokens = {
