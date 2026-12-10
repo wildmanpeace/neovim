@@ -12,6 +12,18 @@ vim.g.mapleader = " "
 -- Since Nvim 0.11 diagnostics are no longer shown inline by default.
 vim.diagnostic.config({ virtual_text = true })
 
+-- Folding: treesitter by default (LSP folding replaces it per window in LspAttach below).
+-- Nvim 0.13 takes a Lua function directly as an "expr" option, no v:lua string needed.
+vim.o.foldmethod = "expr"
+vim.o.foldexpr = vim.treesitter.foldexpr
+vim.o.foldlevelstart = 99 -- open files fully unfolded; zc/zM/za fold on demand
+
+-- Briefly highlight yanked and (Nvim 0.13) pasted text. vim.hl.hl_op replaces vim.hl.on_yank.
+vim.api.nvim_create_autocmd({ "TextYankPost", "TextPutPost" }, {
+    group = vim.api.nvim_create_augroup("user_hl_op", { clear = true }),
+    callback = function() vim.hl.hl_op({ higroup = "Visual", timeout = 200 }) end,
+})
+
 -- ========================
 -- Bootstrap Lazy.nvim
 -- ========================
@@ -161,7 +173,7 @@ vim.keymap.set("n", "<leader>f", function()
 end, { desc = "Format file" })
 
 -- ========================
--- LSP setup (Nvim 0.12)
+-- LSP setup (Nvim 0.13)
 -- ========================
 
 -- Shared by every server. Deep-merge so cmp's completion capabilities are kept
@@ -200,6 +212,16 @@ vim.api.nvim_create_autocmd("LspAttach", {
         -- Not `ci`/`co`: those shadowed ciw, ci", ci( ... in every LSP buffer.
         map("<leader>ci", vim.lsp.buf.incoming_calls, "Incoming Calls")
         map("<leader>co", vim.lsp.buf.outgoing_calls, "Outgoing Calls")
+
+        -- Prefer the server's folding ranges over treesitter's when it has them.
+        -- vim.lsp.foldtext shows the server's collapsedText, highlighted (Nvim 0.13).
+        local client = vim.lsp.get_client_by_id(args.data.client_id)
+        if client and client:supports_method("textDocument/foldingRange") then
+            vim.iter(vim.fn.win_findbuf(args.buf)):each(function(win)
+                vim.wo[win][0].foldexpr = vim.lsp.foldexpr
+                vim.wo[win][0].foldtext = vim.lsp.foldtext
+            end)
+        end
     end,
 })
 
