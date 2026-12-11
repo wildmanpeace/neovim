@@ -25,21 +25,6 @@ vim.api.nvim_create_autocmd({ "TextYankPost", "TextPutPost" }, {
 })
 
 -- ========================
--- Bootstrap Lazy.nvim
--- ========================
-local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
-if not vim.uv.fs_stat(lazypath) then
-    local out = vim.fn.system({
-        "git", "clone", "--filter=blob:none", "--branch=stable",
-        "https://github.com/folke/lazy.nvim.git", lazypath
-    })
-    if vim.v.shell_error ~= 0 then
-        error("Failed to clone lazy.nvim:\n" .. out)
-    end
-end
-vim.opt.rtp:prepend(lazypath)
-
--- ========================
 -- Machine detection
 -- ========================
 -- Flutter/Dart support only loads where a Flutter SDK exists (this config is shared
@@ -52,47 +37,62 @@ end
 local has_flutter = flutter_bin ~= ""
 
 -- ========================
--- Plugins
+-- Plugins (vim.pack, built into Nvim)
 -- ========================
-require("lazy").setup({
-    -- Core
-    { "neovim/nvim-lspconfig" }, -- ships default configs (lsp/*.lua) for tsc, zls, ...
-    -- `main` branch: full rewrite, requires Nvim 0.12+ and the tree-sitter CLI. Not lazy-loadable.
-    { "nvim-treesitter/nvim-treesitter", lazy = false, build = ":TSUpdate" },
-    { "mfussenegger/nvim-dap" },
-    { "rcarriga/nvim-dap-ui", dependencies = { "mfussenegger/nvim-dap", "nvim-neotest/nvim-nio" } },
-    { "nvim-tree/nvim-tree.lua", dependencies = { "nvim-tree/nvim-web-devicons" } },
-    { "ibhagwan/fzf-lua", dependencies = { "nvim-tree/nvim-web-devicons" } }, -- needs the `fzf` binary; uses `rg` for grep
-    { "seblyng/roslyn.nvim" }, -- registers and enables the "roslyn" LSP config itself
-    { "stevearc/conform.nvim" },
-    {
-        "folke/tokyonight.nvim",
-        name = "tokyonight",
-        priority = 1000,
-        opts = {
-            on_highlights = function(hl, c)
-                hl.Comment = vim.tbl_extend("force", hl.Comment or {}, { italic = true })
-                hl.Keyword = vim.tbl_extend("force", hl.Keyword or {}, { bold = true })
-                hl["@attribute"] = { fg = "#BB9AF7" }
-                hl["@variable.parameter"] = { fg = "#C0CAF5" } -- was @parameter (renamed upstream)
-                hl["@property"] = { fg = "#7AA2F7" }
-            end,
-        },
-    },
-    { "ziglang/zig.vim" },
-    -- Installed on every machine (keeps the shared lazy-lock.json identical) but only
-    -- loaded where Flutter exists: the require() in the `if has_flutter` block below loads it.
-    {
-        "nvim-flutter/flutter-tools.nvim",
-        lazy = true,
-        dependencies = { "nvim-lua/plenary.nvim" },
-    },
+-- Installed under stdpath("data")/site/pack/core/opt at the revisions in nvim-pack-lock.json
+-- (committed next to this file, so every machine gets the same versions). Missing plugins are
+-- installed on startup. Update with :packupdate (review, then :write to apply); remove a
+-- plugin by deleting it below, restarting, then :packdel <name>.
+local gh = function(repo) return "https://github.com/" .. repo end
+
+-- Build hook (lazy.nvim's `build = ":TSUpdate"`): refresh parsers when nvim-treesitter updates.
+-- Registered before vim.pack.add() so it also sees installs from the lockfile.
+vim.api.nvim_create_autocmd("PackChanged", {
+    group = vim.api.nvim_create_augroup("user_pack_hooks", { clear = true }),
+    callback = function(ev)
+        if ev.data.spec.name == "nvim-treesitter" and ev.data.kind == "update" then
+            if not ev.data.active then vim.cmd.packadd("nvim-treesitter") end
+            vim.cmd("TSUpdate")
+        end
+    end,
 })
 
+vim.pack.add({
+    gh("neovim/nvim-lspconfig"), -- ships default configs (lsp/*.lua) for tsc, zls, ...
+    -- `main` branch: full rewrite, requires Nvim 0.12+ and the tree-sitter CLI.
+    { src = gh("nvim-treesitter/nvim-treesitter"), version = "main" },
+    gh("mfussenegger/nvim-dap"),
+    gh("nvim-neotest/nvim-nio"), -- needed by nvim-dap-ui
+    gh("rcarriga/nvim-dap-ui"),
+    gh("nvim-tree/nvim-web-devicons"), -- icons for nvim-tree and fzf-lua
+    gh("nvim-tree/nvim-tree.lua"),
+    gh("ibhagwan/fzf-lua"), -- needs the `fzf` binary; uses `rg` for grep
+    gh("seblyng/roslyn.nvim"), -- registers and enables the "roslyn" LSP config itself
+    gh("stevearc/conform.nvim"),
+    { src = gh("folke/tokyonight.nvim"), name = "tokyonight" },
+    gh("ziglang/zig.vim"),
+}, { confirm = false })
+
+-- Installed on every machine (keeps the shared lockfile identical) but only put on the
+-- runtimepath where Flutter exists; the no-op `load` skips loading elsewhere.
+vim.pack.add({
+    gh("nvim-lua/plenary.nvim"), -- needed by flutter-tools
+    gh("nvim-flutter/flutter-tools.nvim"),
+}, { confirm = false, load = not has_flutter and function() end or nil })
+
+require("tokyonight").setup({
+    on_highlights = function(hl, c)
+        hl.Comment = vim.tbl_extend("force", hl.Comment or {}, { italic = true })
+        hl.Keyword = vim.tbl_extend("force", hl.Keyword or {}, { bold = true })
+        hl["@attribute"] = { fg = "#BB9AF7" }
+        hl["@variable.parameter"] = { fg = "#C0CAF5" } -- was @parameter (renamed upstream)
+        hl["@property"] = { fg = "#7AA2F7" }
+    end,
+})
 vim.cmd.colorscheme("tokyonight")
 
 -- ========================
--- Autocompletion (built-in: 'autocomplete' + vim.lsp.completion)
+-- Autocompletion (built-in 'autocomplete')
 -- ========================
 -- The menu pops up as you type, from the 'complete' sources in order:
 --   o = omnifunc (vim.lsp.omnifunc once a server attaches), F = file paths ('completefunc' below),
