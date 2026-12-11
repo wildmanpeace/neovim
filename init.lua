@@ -12,20 +12,17 @@ vim.g.mapleader = " "
 -- Since Nvim 0.11 diagnostics are no longer shown inline by default.
 vim.diagnostic.config({ virtual_text = true })
 
--- ========================
--- Bootstrap Lazy.nvim
--- ========================
-local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
-if not vim.uv.fs_stat(lazypath) then
-    local out = vim.fn.system({
-        "git", "clone", "--filter=blob:none", "--branch=stable",
-        "https://github.com/folke/lazy.nvim.git", lazypath
-    })
-    if vim.v.shell_error ~= 0 then
-        error("Failed to clone lazy.nvim:\n" .. out)
-    end
-end
-vim.opt.rtp:prepend(lazypath)
+-- Folding: treesitter by default (LSP folding replaces it per window in LspAttach below).
+-- Nvim 0.13 takes a Lua function directly as an "expr" option, no v:lua string needed.
+vim.o.foldmethod = "expr"
+vim.o.foldexpr = vim.treesitter.foldexpr
+vim.o.foldlevelstart = 99 -- open files fully unfolded; zc/zM/za fold on demand
+
+-- Briefly highlight yanked and (Nvim 0.13) pasted text. vim.hl.hl_op replaces vim.hl.on_yank.
+vim.api.nvim_create_autocmd({ "TextYankPost", "TextPutPost" }, {
+    group = vim.api.nvim_create_augroup("user_hl_op", { clear = true }),
+    callback = function() vim.hl.hl_op({ higroup = "Visual", timeout = 200 }) end,
+})
 
 -- ========================
 -- Machine detection
@@ -40,64 +37,105 @@ end
 local has_flutter = flutter_bin ~= ""
 
 -- ========================
--- Plugins
+-- Plugins (vim.pack, built into Nvim)
 -- ========================
-require("lazy").setup({
-    -- Core
-    { "neovim/nvim-lspconfig" }, -- ships default configs (lsp/*.lua) for tsc, zls, ...
-    { "hrsh7th/nvim-cmp" },
-    { "hrsh7th/cmp-nvim-lsp" },
-    { "hrsh7th/cmp-buffer" },
-    { "hrsh7th/cmp-path" },
-    -- `main` branch: full rewrite, requires Nvim 0.12+ and the tree-sitter CLI. Not lazy-loadable.
-    { "nvim-treesitter/nvim-treesitter", lazy = false, build = ":TSUpdate" },
-    { "mfussenegger/nvim-dap" },
-    { "rcarriga/nvim-dap-ui", dependencies = { "mfussenegger/nvim-dap", "nvim-neotest/nvim-nio" } },
-    { "nvim-tree/nvim-tree.lua", dependencies = { "nvim-tree/nvim-web-devicons" } },
-    { "ibhagwan/fzf-lua", dependencies = { "nvim-tree/nvim-web-devicons" } }, -- needs the `fzf` binary; uses `rg` for grep
-    { "seblyng/roslyn.nvim" }, -- registers and enables the "roslyn" LSP config itself
-    { "stevearc/conform.nvim" },
-    {
-        "folke/tokyonight.nvim",
-        name = "tokyonight",
-        priority = 1000,
-        opts = {
-            on_highlights = function(hl, c)
-                hl.Comment = vim.tbl_extend("force", hl.Comment or {}, { italic = true })
-                hl.Keyword = vim.tbl_extend("force", hl.Keyword or {}, { bold = true })
-                hl["@attribute"] = { fg = "#BB9AF7" }
-                hl["@variable.parameter"] = { fg = "#C0CAF5" } -- was @parameter (renamed upstream)
-                hl["@property"] = { fg = "#7AA2F7" }
-            end,
-        },
-    },
-    { "ziglang/zig.vim" },
-    -- Installed on every machine (keeps the shared lazy-lock.json identical) but only
-    -- loaded where Flutter exists: the require() in the `if has_flutter` block below loads it.
-    {
-        "nvim-flutter/flutter-tools.nvim",
-        lazy = true,
-        dependencies = { "nvim-lua/plenary.nvim" },
-    },
+-- Installed under stdpath("data")/site/pack/core/opt at the revisions in nvim-pack-lock.json
+-- (committed next to this file, so every machine gets the same versions). Missing plugins are
+-- installed on startup. Update with :packupdate (review, then :write to apply); remove a
+-- plugin by deleting it below, restarting, then :packdel <name>.
+local gh = function(repo) return "https://github.com/" .. repo end
+
+-- Build hook (lazy.nvim's `build = ":TSUpdate"`): refresh parsers when nvim-treesitter updates.
+-- Registered before vim.pack.add() so it also sees installs from the lockfile.
+vim.api.nvim_create_autocmd("PackChanged", {
+    group = vim.api.nvim_create_augroup("user_pack_hooks", { clear = true }),
+    callback = function(ev)
+        if ev.data.spec.name == "nvim-treesitter" and ev.data.kind == "update" then
+            if not ev.data.active then vim.cmd.packadd("nvim-treesitter") end
+            vim.cmd("TSUpdate")
+        end
+    end,
 })
 
+vim.pack.add({
+    gh("neovim/nvim-lspconfig"), -- ships default configs (lsp/*.lua) for tsc, zls, ...
+    -- `main` branch: full rewrite, requires Nvim 0.12+ and the tree-sitter CLI.
+    { src = gh("nvim-treesitter/nvim-treesitter"), version = "main" },
+    gh("mfussenegger/nvim-dap"),
+    gh("nvim-neotest/nvim-nio"), -- needed by nvim-dap-ui
+    gh("rcarriga/nvim-dap-ui"),
+    gh("nvim-tree/nvim-web-devicons"), -- icons for nvim-tree and fzf-lua
+    gh("nvim-tree/nvim-tree.lua"),
+    gh("ibhagwan/fzf-lua"), -- needs the `fzf` binary; uses `rg` for grep
+    gh("seblyng/roslyn.nvim"), -- registers and enables the "roslyn" LSP config itself
+    gh("stevearc/conform.nvim"),
+    { src = gh("folke/tokyonight.nvim"), name = "tokyonight" },
+    gh("ziglang/zig.vim"),
+}, { confirm = false })
+
+-- Installed on every machine (keeps the shared lockfile identical) but only put on the
+-- runtimepath where Flutter exists; the no-op `load` skips loading elsewhere.
+vim.pack.add({
+    gh("nvim-lua/plenary.nvim"), -- needed by flutter-tools
+    gh("nvim-flutter/flutter-tools.nvim"),
+}, { confirm = false, load = not has_flutter and function() end or nil })
+
+require("tokyonight").setup({
+    on_highlights = function(hl, c)
+        hl.Comment = vim.tbl_extend("force", hl.Comment or {}, { italic = true })
+        hl.Keyword = vim.tbl_extend("force", hl.Keyword or {}, { bold = true })
+        hl["@attribute"] = { fg = "#BB9AF7" }
+        hl["@variable.parameter"] = { fg = "#C0CAF5" } -- was @parameter (renamed upstream)
+        hl["@property"] = { fg = "#7AA2F7" }
+    end,
+})
 vim.cmd.colorscheme("tokyonight")
 
 -- ========================
--- Autocompletion setup
+-- Autocompletion (built-in 'autocomplete')
 -- ========================
-local cmp = require("cmp")
-cmp.setup({
-    mapping = {
-        ['<Tab>'] = cmp.mapping.select_next_item(),
-        ['<S-Tab>'] = cmp.mapping.select_prev_item(),
-        ['<CR>'] = cmp.mapping.confirm({ select = true }),
-    },
-    sources = cmp.config.sources(
-        { { name = "nvim_lsp" }, { name = "path" } },
-        { { name = "buffer" } }
-    ),
-})
+-- The menu pops up as you type, from the 'complete' sources in order:
+--   o = omnifunc (vim.lsp.omnifunc once a server attaches), F = file paths ('completefunc' below),
+--   . w b = words from this buffer, other windows, other listed buffers.
+-- Nvim sets omnifunc to vim.lsp.omnifunc on attach (replacing runtime ftplugin ones). It also
+-- covers trigger characters like "." and applies an accepted item's snippet/auto-import edits,
+-- so no vim.lsp.completion.enable() call is needed.
+vim.o.autocomplete = true
+vim.o.complete = "o,F,.^10,w^5,b^5"
+vim.o.completeopt = "menuone,noselect,popup,fuzzy"
+
+-- File path source (replaces cmp-path). Only offers anything once the text before the cursor
+-- looks like a path (contains "/"); otherwise it bows out so the other sources run alone.
+-- Nvim 0.13 takes a Lua function directly as a "func" option.
+vim.o.completefunc = function(findstart, base)
+    local line = vim.api.nvim_get_current_line():sub(1, vim.fn.col(".") - 1)
+    if findstart == 1 then
+        local start, path = line:match("()([%w%._~%-/]*/[%w%._%-]*)$")
+        return path and start - 1 or -3
+    end
+    return vim.iter(vim.fn.getcompletion(base, "file"))
+        :map(function(p) return { word = p, menu = "[path]" } end)
+        :totable()
+end
+
+-- Tab/S-Tab: move through the menu; else jump within an active snippet (the 0.11+ default
+-- these keys had); else a literal Tab. CR: accept the selection, or the first item if none
+-- is selected (as cmp's confirm{ select = true } did); a plain newline when no menu is open.
+local function menu_or_snippet(key, menu_key, direction)
+    return function()
+        if vim.fn.pumvisible() == 1 then return menu_key end
+        if vim.snippet.active({ direction = direction }) then
+            return ("<Cmd>lua vim.snippet.jump(%d)<CR>"):format(direction)
+        end
+        return key
+    end
+end
+vim.keymap.set({ "i", "s" }, "<Tab>", menu_or_snippet("<Tab>", "<C-n>", 1), { expr = true, desc = "Next completion / snippet field" })
+vim.keymap.set({ "i", "s" }, "<S-Tab>", menu_or_snippet("<S-Tab>", "<C-p>", -1), { expr = true, desc = "Previous completion / snippet field" })
+vim.keymap.set("i", "<CR>", function()
+    if vim.fn.pumvisible() == 0 then return "<CR>" end
+    return vim.fn.complete_info({ "selected" }).selected == -1 and "<C-n><C-y>" or "<C-y>"
+end, { expr = true, desc = "Accept completion" })
 
 -- ========================
 -- Treesitter setup (nvim-treesitter `main` branch)
@@ -161,14 +199,14 @@ vim.keymap.set("n", "<leader>f", function()
 end, { desc = "Format file" })
 
 -- ========================
--- LSP setup (Nvim 0.12)
+-- LSP setup (Nvim 0.13)
 -- ========================
 
--- Shared by every server. Deep-merge so cmp's completion capabilities are kept
--- (a shallow tbl_extend replaced the whole textDocument table).
+-- Shared by every server: the built-in client's own capabilities (which include its
+-- completion support) plus the overrides below. Deep-merge so nothing else is replaced.
 local lsp_capabilities = vim.tbl_deep_extend(
     "force",
-    require("cmp_nvim_lsp").default_capabilities(),
+    vim.lsp.protocol.make_client_capabilities(),
     {
         textDocument = {
             semanticTokens = {
@@ -200,6 +238,16 @@ vim.api.nvim_create_autocmd("LspAttach", {
         -- Not `ci`/`co`: those shadowed ciw, ci", ci( ... in every LSP buffer.
         map("<leader>ci", vim.lsp.buf.incoming_calls, "Incoming Calls")
         map("<leader>co", vim.lsp.buf.outgoing_calls, "Outgoing Calls")
+
+        -- Prefer the server's folding ranges over treesitter's when it has them.
+        -- vim.lsp.foldtext shows the server's collapsedText, highlighted (Nvim 0.13).
+        local client = vim.lsp.get_client_by_id(args.data.client_id)
+        if client and client:supports_method("textDocument/foldingRange") then
+            vim.iter(vim.fn.win_findbuf(args.buf)):each(function(win)
+                vim.wo[win][0].foldexpr = vim.lsp.foldexpr
+                vim.wo[win][0].foldtext = vim.lsp.foldtext
+            end)
+        end
     end,
 })
 
